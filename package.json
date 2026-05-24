@@ -11,10 +11,14 @@
   "dependencies": {
     "@react-router/node": "7.15.1",
     "@react-router/serve": "7.15.1",
+    "@supabase/supabase-js": "^2.106.1",
     "isbot": "^5.1.36",
+    "lucide-react": "^1.16.0",
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
-    "react-router": "7.15.1"
+    "react-router": "7.15.1",
+    "sileo": "^0.1.5",
+    "zustand": "^5.0.13"
   },
   "devDependencies": {
     "@react-router/dev": "7.15.1",
