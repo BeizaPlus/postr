@@ -37,7 +37,7 @@ Deno.serve(async (req) => {
 
   const { data: invite, error: inviteErr } = await db
     .from("workspace_invites")
-    .select("id, workspace_id, role, expires_at, accepted_at")
+    .select("id, workspace_id, role, email, expires_at, accepted_at")
     .eq("token", token)
     .maybeSingle();
   if (inviteErr) return jsonResponse({ ok: false, reason: inviteErr.message }, 500);
@@ -47,6 +47,16 @@ Deno.serve(async (req) => {
   }
   if (new Date(invite.expires_at).getTime() < Date.now()) {
     return jsonResponse({ ok: false, reason: "invite expired" }, 410);
+  }
+
+  // The invite is bound to a specific email. Since the auth link we send is
+  // single-use and email-bound, the authenticated caller's email must match
+  // the invited address — this stops a forwarded link from being claimed by
+  // someone else. Compared case-insensitively.
+  const { data: caller } = await db.auth.admin.getUserById(callerId);
+  const callerEmail = caller?.user?.email?.toLowerCase() ?? "";
+  if (callerEmail !== invite.email.toLowerCase()) {
+    return jsonResponse({ ok: false, reason: "invite was issued to a different email" }, 403);
   }
 
   // Idempotent membership insert: if the user is already a member for some

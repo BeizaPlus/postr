@@ -117,13 +117,18 @@ Deno.serve(async (req) => {
 
     if (RESEND_API_KEY && data.email_id) {
       try {
-        const res = await fetch(`${RESEND_API}/emails/${data.email_id}`, {
+        // Inbound bodies live behind the *receiving* endpoint. The plain
+        // /emails/{id} route is for outbound sent mail and returns no body
+        // for a received message — which is why the inbox showed blank.
+        const res = await fetch(`${RESEND_API}/emails/receiving/${data.email_id}`, {
           headers: { Authorization: `Bearer ${RESEND_API_KEY}` },
         });
         if (res.ok) {
           const emailData = await res.json();
           bodyHtml = emailData.html ?? null;
           bodyText = emailData.text ?? null;
+        } else {
+          console.error(`receiving.get failed for ${data.email_id}: HTTP ${res.status}`);
         }
       } catch {
         console.error("Failed to fetch email content from Resend");
@@ -146,6 +151,7 @@ Deno.serve(async (req) => {
       body_html: bodyHtml,
       body_text: bodyText,
       message_id: data.message_id ?? null,
+      resend_email_id: data.email_id ?? null,
       read: false,
       received_at: ev.created_at ?? new Date().toISOString(),
     });
@@ -174,10 +180,16 @@ Deno.serve(async (req) => {
     if ((data.attachments ?? []).length > 0 && RESEND_API_KEY && data.email_id) {
       try {
         const res = await fetch(
-          `${RESEND_API}/emails/${data.email_id}/attachments`,
+          `${RESEND_API}/emails/receiving/${data.email_id}/attachments`,
           { headers: { Authorization: `Bearer ${RESEND_API_KEY}` } },
         );
-        if (res.ok) resendAttList = await res.json();
+        if (res.ok) {
+          const json = await res.json();
+          // The API returns { data: [...] }; tolerate a bare array too.
+          resendAttList = Array.isArray(json) ? json : (json.data ?? []);
+        } else {
+          console.error(`receiving.attachments failed for ${data.email_id}: HTTP ${res.status}`);
+        }
       } catch {
         console.error("Failed to fetch attachment urls from Resend");
       }

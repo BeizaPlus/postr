@@ -163,7 +163,32 @@ Deno.serve(async (req) => {
   const fromDomain = verifiedDomains?.[0]?.name;
   const fromAddress = fromDomain ? `postr@${fromDomain}` : "onboarding@resend.dev";
 
+  // Where the invitee lands after the auth link verifies. Carries our own
+  // invite token so the accept page knows which workspace/role to redeem.
   const acceptUrl = `${APP_URL}/invite/accept?token=${encodeURIComponent(token)}`;
+
+  // Mint a Supabase auth link so a single click both signs the invitee in
+  // AND drops them on the accept page — no second "request a magic link"
+  // round trip. New users get an `invite` link (creates the account in an
+  // invited state); existing users get a `magiclink`. If link generation
+  // fails for any reason we fall back to the plain accept URL, which still
+  // works via the /login path — invites should never hard-fail on this.
+  let buttonUrl = acceptUrl;
+  try {
+    const { data: linkData, error: linkErr } = await db.auth.admin.generateLink({
+      type: existingUser ? "magiclink" : "invite",
+      email,
+      options: { redirectTo: acceptUrl },
+    });
+    if (!linkErr && linkData?.properties?.action_link) {
+      buttonUrl = linkData.properties.action_link;
+    } else if (linkErr) {
+      console.warn("generateLink failed, falling back to plain accept URL:", linkErr.message);
+    }
+  } catch (e) {
+    console.warn("generateLink threw, falling back to plain accept URL:", e);
+  }
+
   const workspaceName = workspace?.name ?? "a workspace";
   const inviterName =
     (inviter?.user_metadata?.display_name as string | undefined) ?? inviter?.email ?? "A teammate";
@@ -176,10 +201,10 @@ Deno.serve(async (req) => {
         ${escapeHtml(inviterName)} invited you to collaborate as <strong>${escapeHtml(role)}</strong>.
       </p>
       <p style="margin: 0 0 28px;">
-        <a href="${acceptUrl}" style="display: inline-block; background: #171717; color: #fff; text-decoration: none; padding: 10px 18px; border-radius: 10px; font-size: 14px; font-weight: 500;">Accept invite</a>
+        <a href="${buttonUrl}" style="display: inline-block; background: #171717; color: #fff; text-decoration: none; padding: 10px 18px; border-radius: 10px; font-size: 14px; font-weight: 500;">Accept invite</a>
       </p>
       <p style="font-size: 12px; color: #a3a3a3; margin: 0 0 4px;">Or open this link in your browser:</p>
-      <p style="font-size: 12px; color: #525252; word-break: break-all; margin: 0 0 24px;">${acceptUrl}</p>
+      <p style="font-size: 12px; color: #525252; word-break: break-all; margin: 0 0 24px;">${buttonUrl}</p>
       <p style="font-size: 12px; color: #a3a3a3; margin: 0;">
         This invite expires in ${INVITE_TTL_DAYS} days. If you didn't expect it, you can ignore this email.
       </p>
@@ -187,7 +212,7 @@ Deno.serve(async (req) => {
   `;
   const text =
     `${inviterName} invited you to join ${workspaceName} on Postr as ${role}.\n\n` +
-    `Accept: ${acceptUrl}\n\nThis invite expires in ${INVITE_TTL_DAYS} days.`;
+    `Accept: ${buttonUrl}\n\nThis invite expires in ${INVITE_TTL_DAYS} days.`;
 
   try {
     const resend = new Resend(RESEND_API_KEY);

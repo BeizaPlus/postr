@@ -386,6 +386,11 @@ deno_version = 2
 [functions.resend-webhook]
 verify_jwt = false
 
+# One-off maintenance function. Authenticates with INTERNAL_INVOKE_TOKEN, not
+# a user JWT, so the gateway check must be off — same rationale as the webhook.
+[functions.backfill-inbound]
+verify_jwt = false
+
 [analytics]
 enabled = true
 port = 54327
