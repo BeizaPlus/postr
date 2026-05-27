@@ -34,7 +34,7 @@ export default function Login() {
     setError(null);
     setBusy(true);
     try {
-      await signInWithMagicLink(email);
+      await signInWithMagicLink(email, next);
       if (isSupabaseConfigured) {
         setSent(true);
       } else {

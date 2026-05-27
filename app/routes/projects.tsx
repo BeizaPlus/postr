@@ -12,6 +12,7 @@ import {
 import { Select } from "../components/Select";
 import { Topbar } from "../components/Topbar";
 import { useStore } from "../lib/store";
+import { useCanEdit } from "../lib/permissions";
 import { toast } from "../lib/toast";
 
 export function meta() {
@@ -28,6 +29,7 @@ export default function ProjectsList() {
   const projects = projectsForActiveWorkspace();
   const activeWorkspace = useStore((s) => s.activeWorkspace);
   const workspace = activeWorkspace();
+  const canEdit = useCanEdit();
 
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");
@@ -61,13 +63,15 @@ export default function ProjectsList() {
                 Each project has its own senders, posting schedule, and queue.
               </p>
             </div>
-            <button
-              onClick={() => setCreating(true)}
-              className="flex items-center gap-1.5 rounded-lg bg-neutral-900 px-3 py-2 text-[12px] font-medium text-white hover:bg-neutral-800"
-            >
-              <Plus className="h-3.5 w-3.5" strokeWidth={2.25} />
-              New project
-            </button>
+            {canEdit && (
+              <button
+                onClick={() => setCreating(true)}
+                className="flex items-center gap-1.5 rounded-lg bg-neutral-900 px-3 py-2 text-[12px] font-medium text-white hover:bg-neutral-800"
+              >
+                <Plus className="h-3.5 w-3.5" strokeWidth={2.25} />
+                New project
+              </button>
+            )}
           </div>
 
           {creating && (

@@ -39,6 +39,17 @@ export interface WorkspaceMember {
   email?: string;
 }
 
+export interface WorkspaceInvite {
+  id: string;
+  workspaceId: string;
+  email: string;
+  role: MemberRole;
+  invitedBy: string;
+  expiresAt: number;
+  acceptedAt?: number;
+  createdAt: number;
+}
+
 export interface ResendDomain {
   id: string;
   workspaceId: string;

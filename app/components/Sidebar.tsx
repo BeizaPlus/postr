@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { NavLink } from "react-router";
 import { useStore } from "../lib/store";
+import { useCanEdit } from "../lib/permissions";
 
 export function Sidebar() {
   const emails = useStore((s) => s.emails);
@@ -39,6 +40,7 @@ export function Sidebar() {
 
   const collapsed = sidebarCollapsed;
   const unread = unreadInboundCount();
+  const canEdit = useCanEdit();
 
   return (
     <>
@@ -106,7 +108,9 @@ export function Sidebar() {
           <Group label="Workspace" collapsed={collapsed}>
             <Item to="/app/inbox" icon={Inbox} label="Inbox" badge={unread > 0 ? String(unread) : undefined} collapsed={collapsed} />
             <Item to="/app/outbox" icon={Send} label="Outbox" collapsed={collapsed} />
-            <Item to="/app/compose" icon={FileText} label="Compose" collapsed={collapsed} />
+            {canEdit && (
+              <Item to="/app/compose" icon={FileText} label="Compose" collapsed={collapsed} />
+            )}
             <Item
               to="/app/queue"
               icon={Clock}

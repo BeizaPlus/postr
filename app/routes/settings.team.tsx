@@ -1,10 +1,9 @@
 import { useState } from "react";
-import { useNavigate } from "react-router";
 import { Topbar } from "../components/Topbar";
 import { Select } from "../components/Select";
 import { useStore } from "../lib/store";
-import type { MemberRole, WorkspaceMember } from "../lib/types";
-import { X, Mail, Shield, ShieldCheck, ShieldHalf, Eye, Plus } from "lucide-react";
+import type { MemberRole } from "../lib/types";
+import { X, Mail, Shield, ShieldCheck, ShieldHalf, Eye, Plus, Clock, Send } from "lucide-react";
 import { toast } from "../lib/toast";
 
 const roleIcons: Record<MemberRole, typeof Shield> = {
@@ -26,12 +25,13 @@ export function meta() {
 }
 
 export default function TeamSettings() {
-  const navigate = useNavigate();
   const members = useStore((s) => s.members);
+  const invites = useStore((s) => s.invites);
   const activeWorkspaceId = useStore((s) => s.activeWorkspaceId);
   const currentUserId = useStore((s) => s.currentUserId);
   const currentMember = useStore((s) => s.currentMember);
   const inviteMember = useStore((s) => s.inviteMember);
+  const revokeInvite = useStore((s) => s.revokeInvite);
   const updateMemberRole = useStore((s) => s.updateMemberRole);
   const removeMember = useStore((s) => s.removeMember);
   const activeWorkspace = useStore((s) => s.activeWorkspace);
@@ -39,23 +39,61 @@ export default function TeamSettings() {
   const ws = activeWorkspace();
   const me = currentMember();
   const wsMembers = members.filter((m) => m.workspaceId === activeWorkspaceId);
+  const wsInvites = invites.filter((i) => i.workspaceId === activeWorkspaceId && !i.acceptedAt);
   const isAdmin = me?.role === "owner" || me?.role === "admin";
 
   const [showInvite, setShowInvite] = useState(false);
   const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteName, setInviteName] = useState("");
   const [inviteRole, setInviteRole] = useState<MemberRole>("member");
+  const [submitting, setSubmitting] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
 
-  function handleInvite(e: React.FormEvent) {
+  async function handleInvite(e: React.FormEvent) {
     e.preventDefault();
-    if (!inviteEmail.trim()) return;
-    inviteMember({ email: inviteEmail.trim(), displayName: inviteName.trim() || undefined, role: inviteRole });
-    toast.success({ title: "Member invited", description: `${inviteEmail.trim()} added as ${inviteRole}.` });
-    setInviteEmail("");
-    setInviteName("");
-    setInviteRole("member");
-    setShowInvite(false);
+    const email = inviteEmail.trim();
+    if (!email) return;
+    setSubmitting(true);
+    try {
+      await inviteMember({ email, role: inviteRole });
+      toast.success({
+        title: "Invite sent",
+        description: `${email} will receive an email to join as ${inviteRole}.`,
+      });
+      setInviteEmail("");
+      setInviteRole("member");
+      setShowInvite(false);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Could not send invite.";
+      toast.error({ title: "Invite failed", description: msg });
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleResend(inviteId: string, email: string, role: MemberRole) {
+    setSubmitting(true);
+    try {
+      // Re-inviting refreshes the token and expiry server-side and re-sends
+      // the email, so the existing row is recycled rather than duplicated.
+      await inviteMember({ email, role });
+      toast.success({ title: "Invite re-sent", description: `Fresh link emailed to ${email}.` });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Could not re-send invite.";
+      toast.error({ title: "Re-send failed", description: msg });
+    } finally {
+      setSubmitting(false);
+    }
+    void inviteId;
+  }
+
+  async function handleRevoke(inviteId: string, email: string) {
+    try {
+      await revokeInvite(inviteId);
+      toast.info({ title: "Invite revoked", description: `${email} can no longer accept this invite.` });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Could not revoke invite.";
+      toast.error({ title: "Revoke failed", description: msg });
+    }
   }
 
   function handleRoleChange(memberId: string, role: MemberRole) {
@@ -138,23 +176,13 @@ export default function TeamSettings() {
                   </Select>
                 </div>
               </div>
-              <div className="mb-3">
-                <label className="mb-1 block text-[11px] font-medium uppercase tracking-wide text-neutral-500">
-                  Name <span className="font-normal normal-case text-neutral-400">(optional)</span>
-                </label>
-                <input
-                  value={inviteName}
-                  onChange={(e) => setInviteName(e.target.value)}
-                  placeholder="Jane Doe"
-                  className="w-full rounded-lg border border-neutral-200 px-3 py-1.5 text-[13px] placeholder:text-neutral-400 focus:outline-none"
-                />
-              </div>
               <div className="flex items-center gap-2">
                 <button
                   type="submit"
-                  className="rounded-lg bg-neutral-900 px-3 py-1.5 text-[12.5px] font-medium text-white hover:bg-neutral-800"
+                  disabled={submitting}
+                  className="rounded-lg bg-neutral-900 px-3 py-1.5 text-[12.5px] font-medium text-white hover:bg-neutral-800 disabled:opacity-50"
                 >
-                  Send invite
+                  {submitting ? "Sending…" : "Send invite"}
                 </button>
                 <button
                   type="button"
@@ -167,12 +195,73 @@ export default function TeamSettings() {
             </form>
           )}
 
+          {isAdmin && wsInvites.length > 0 && (
+            <div className="mb-6">
+              <div className="mb-2 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-neutral-500">
+                <Clock className="h-3 w-3" strokeWidth={2} />
+                Pending invites
+              </div>
+              <div className="rounded-2xl border border-neutral-200 bg-white">
+                {wsInvites.map((inv, i) => {
+                  const expired = inv.expiresAt < Date.now();
+                  return (
+                    <div
+                      key={inv.id}
+                      className={`flex items-center gap-3 px-5 py-3 ${
+                        i < wsInvites.length - 1 ? "border-b border-neutral-100" : ""
+                      }`}
+                    >
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-neutral-100 text-neutral-400">
+                        <Mail className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-[13px] font-medium text-neutral-900">
+                          {inv.email}
+                        </div>
+                        <div className="text-[12px] text-neutral-500">
+                          Invited as {inv.role} ·{" "}
+                          {expired ? (
+                            <span className="text-rose-600">Expired</span>
+                          ) : (
+                            <>Expires {new Date(inv.expiresAt).toLocaleDateString()}</>
+                          )}
+                        </div>
+                      </div>
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium ring-1 ${roleColors[inv.role]}`}
+                      >
+                        {inv.role.charAt(0).toUpperCase() + inv.role.slice(1)}
+                      </span>
+                      <button
+                        onClick={() => handleResend(inv.id, inv.email, inv.role)}
+                        disabled={submitting}
+                        className="rounded-lg p-1.5 text-neutral-400 hover:bg-neutral-50 hover:text-neutral-900 disabled:opacity-50"
+                        title="Re-send invite email"
+                      >
+                        <Send className="h-3.5 w-3.5" strokeWidth={2} />
+                      </button>
+                      <button
+                        onClick={() => handleRevoke(inv.id, inv.email)}
+                        className="rounded-lg p-1.5 text-neutral-400 hover:bg-rose-50 hover:text-rose-600"
+                        title="Revoke invite"
+                      >
+                        <X className="h-3.5 w-3.5" strokeWidth={2} />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <div className="rounded-2xl border border-neutral-200 bg-white">
             {wsMembers.map((m, i) => {
               const RoleIcon = roleIcons[m.role];
               const isMe = m.userId === currentUserId;
               const isLastOwner = m.role === "owner" && ownerCount <= 1;
-              const canChangeRole = isAdmin || isMe;
+              // Only admins/owners can change roles. RLS enforces this server-
+              // side regardless, but the UI shouldn't suggest non-admins can.
+              const canChangeRole = isAdmin;
               const canRemove = isMe ? !isLastOwner : isAdmin;
 
               return (

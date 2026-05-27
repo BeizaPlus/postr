@@ -147,7 +147,7 @@ export function useSupabaseAuthListener() {
   }, [setSession]);
 }
 
-export async function signInWithMagicLink(email: string): Promise<void> {
+export async function signInWithMagicLink(email: string, next?: string): Promise<void> {
   if (!isSupabaseConfigured) {
     // Dev path: pretend the link was clicked.
     useStore.getState().setSession({
@@ -158,7 +158,12 @@ export async function signInWithMagicLink(email: string): Promise<void> {
     return;
   }
   const sb = supabase();
-  const redirect = `${window.location.origin}/auth/callback`;
+  // Thread `next` through the callback so flows like invite-accept can
+  // return the user to where they came from after the magic link clicks.
+  // Only same-origin paths are honored; anything else is dropped by the
+  // callback's `safeNext`.
+  const base = `${window.location.origin}/auth/callback`;
+  const redirect = next ? `${base}?next=${encodeURIComponent(next)}` : base;
   const { error } = await sb.auth.signInWithOtp({
     email,
     options: { emailRedirectTo: redirect },

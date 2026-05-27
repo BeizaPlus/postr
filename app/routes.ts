@@ -6,6 +6,10 @@ export default [
   // "already signed in → bounce" logic.
   route("login", "routes/login.tsx"),
   route("auth/callback", "routes/auth.callback.tsx"),
+  // Invite redemption. Lives outside both layouts: the invitee has a session
+  // (after magic-link) but no workspace membership yet, so app-layout would
+  // bounce them to /onboarding before we get a chance to redeem.
+  route("invite/accept", "routes/invite.accept.tsx"),
   // Session-required, workspace-NOT-required.
   layout("routes/onboarding-layout.tsx", [
     route("onboarding", "routes/onboarding.tsx"),

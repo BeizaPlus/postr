@@ -17,6 +17,7 @@ import {
 import { Topbar } from "../components/Topbar";
 import { Select } from "../components/Select";
 import { useStore } from "../lib/store";
+import { useCanEdit } from "../lib/permissions";
 import type { Contact } from "../lib/types";
 import { toast } from "../lib/toast";
 
@@ -30,6 +31,7 @@ export default function Contacts() {
   const addContact = useStore((s) => s.addContact);
   const updateContact = useStore((s) => s.updateContact);
   const deleteContact = useStore((s) => s.deleteContact);
+  const canEdit = useCanEdit();
 
   const wsContacts = useMemo(
     () => contacts.filter((c) => c.workspaceId === activeWorkspaceId),
@@ -83,22 +85,24 @@ export default function Contacts() {
                 {wsContacts.length} contact{wsContacts.length === 1 ? "" : "s"}
               </p>
             </div>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => setShowImport(true)}
-                className="flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-[12px] font-medium text-neutral-700 hover:bg-neutral-50"
-              >
-                <Upload className="h-3.5 w-3.5" strokeWidth={2} />
-                Import CSV
-              </button>
-              <button
-                onClick={() => setShowAdd(true)}
-                className="flex items-center gap-1.5 rounded-lg bg-neutral-900 px-3 py-1.5 text-[12px] font-medium text-white hover:bg-neutral-800"
-              >
-                <Plus className="h-3.5 w-3.5" strokeWidth={2.25} />
-                Add contact
-              </button>
-            </div>
+            {canEdit && (
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => setShowImport(true)}
+                  className="flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-[12px] font-medium text-neutral-700 hover:bg-neutral-50"
+                >
+                  <Upload className="h-3.5 w-3.5" strokeWidth={2} />
+                  Import CSV
+                </button>
+                <button
+                  onClick={() => setShowAdd(true)}
+                  className="flex items-center gap-1.5 rounded-lg bg-neutral-900 px-3 py-1.5 text-[12px] font-medium text-white hover:bg-neutral-800"
+                >
+                  <Plus className="h-3.5 w-3.5" strokeWidth={2.25} />
+                  Add contact
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="mb-4 flex items-center gap-3">
@@ -173,6 +177,7 @@ export default function Contacts() {
                 <ContactCard
                   key={c.id}
                   contact={c}
+                  canEdit={canEdit}
                   onEdit={() => setEditingId(c.id)}
                   onDelete={() => { deleteContact(c.id); toast.success({ title: "Contact deleted", description: c.email }); }}
                 />
@@ -187,10 +192,12 @@ export default function Contacts() {
 
 function ContactCard({
   contact,
+  canEdit,
   onEdit,
   onDelete,
 }: {
   contact: Contact;
+  canEdit: boolean;
   onEdit: () => void;
   onDelete: () => void;
 }) {
@@ -232,18 +239,22 @@ function ContactCard({
           </div>
         )}
       </div>
-      <button
-        onClick={onEdit}
-        className="rounded-lg p-1.5 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"
-      >
-        <Pencil className="h-3.5 w-3.5" strokeWidth={2} />
-      </button>
-      <button
-        onClick={onDelete}
-        className="rounded-lg p-1.5 text-neutral-400 hover:bg-rose-50 hover:text-rose-600"
-      >
-        <Trash2 className="h-3.5 w-3.5" strokeWidth={2} />
-      </button>
+      {canEdit && (
+        <>
+          <button
+            onClick={onEdit}
+            className="rounded-lg p-1.5 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"
+          >
+            <Pencil className="h-3.5 w-3.5" strokeWidth={2} />
+          </button>
+          <button
+            onClick={onDelete}
+            className="rounded-lg p-1.5 text-neutral-400 hover:bg-rose-50 hover:text-rose-600"
+          >
+            <Trash2 className="h-3.5 w-3.5" strokeWidth={2} />
+          </button>
+        </>
+      )}
     </div>
   );
 }

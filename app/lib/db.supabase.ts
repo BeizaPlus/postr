@@ -16,6 +16,7 @@ import type {
   SenderWithDomain,
   Template,
   Workspace,
+  WorkspaceInvite,
   WorkspaceMember,
 } from "./types";
 
@@ -45,6 +46,8 @@ type EmUpd = Database["public"]["Tables"]["emails"]["Update"];
 
 type InbRow = Database["public"]["Tables"]["inbound_emails"]["Row"];
 type InbIns = Database["public"]["Tables"]["inbound_emails"]["Insert"];
+
+type InvRow = Database["public"]["Tables"]["workspace_invites"]["Row"];
 
 const toTs = (iso: string | null | undefined): number | undefined =>
   iso ? Date.parse(iso) : undefined;
@@ -82,6 +85,19 @@ export function mapWorkspaceMember(row: MbrRow): WorkspaceMember {
     role: row.role as MemberRole,
     displayName: undefined,
     email: undefined,
+  };
+}
+
+export function mapWorkspaceInvite(row: InvRow): WorkspaceInvite {
+  return {
+    id: row.id,
+    workspaceId: row.workspace_id,
+    email: row.email,
+    role: row.role as MemberRole,
+    invitedBy: row.invited_by,
+    expiresAt: Date.parse(row.expires_at),
+    acceptedAt: row.accepted_at ? Date.parse(row.accepted_at) : undefined,
+    createdAt: Date.parse(row.created_at),
   };
 }
 
@@ -380,6 +396,12 @@ export interface DbAdapter {
   updateMemberRole(memberId: string, role: MemberRole): Promise<void>;
   removeMember(memberId: string): Promise<void>;
 
+  // invites
+  listInvites(workspaceId: string): Promise<WorkspaceInvite[]>;
+  inviteMember(input: { workspaceId: string; email: string; role: MemberRole }): Promise<WorkspaceInvite>;
+  revokeInvite(inviteId: string): Promise<void>;
+  redeemInvite(token: string): Promise<{ workspaceId: string; role: MemberRole }>;
+
   listProjects(workspaceId?: string): Promise<Project[]>;
   getProject(id: string): Promise<Project | null>;
   createProject(input: { workspaceId: string; name: string; color?: string; timezone?: string }): Promise<Project>;
@@ -503,6 +525,61 @@ export function createDbAdapter(sb: SupabaseClient<Database>): DbAdapter {
 
     async removeMember(memberId) {
       await sb.from("workspace_members").delete().eq("id", memberId);
+    },
+
+    async listInvites(workspaceId) {
+      const { data } = await sb
+        .from("workspace_invites")
+        .select("*")
+        .eq("workspace_id", workspaceId)
+        .is("accepted_at", null)
+        .order("created_at", { ascending: false });
+      return (data ?? []).map(mapWorkspaceInvite);
+    },
+
+    async inviteMember({ workspaceId, email, role }) {
+      const { data, error } = await sb.functions.invoke<{
+        ok: boolean;
+        inviteId?: string;
+        expiresAt?: string;
+        reason?: string;
+      }>("invite-member", { body: { workspaceId, email, role } });
+      if (error) throw error;
+      if (!data?.ok || !data.inviteId) {
+        throw new Error(data?.reason ?? "invite failed");
+      }
+      // The function inserts the row server-side; re-fetch to get a fully
+      // populated invite (timestamps, etc.) without re-implementing mapping.
+      const { data: row } = await sb
+        .from("workspace_invites")
+        .select("*")
+        .eq("id", data.inviteId)
+        .single();
+      if (!row) throw new Error("invite row missing after insert");
+      return mapWorkspaceInvite(row);
+    },
+
+    async revokeInvite(inviteId) {
+      const { data, error } = await sb.functions.invoke<{
+        ok: boolean;
+        reason?: string;
+      }>("revoke-invite", { body: { inviteId } });
+      if (error) throw error;
+      if (!data?.ok) throw new Error(data?.reason ?? "revoke failed");
+    },
+
+    async redeemInvite(token) {
+      const { data, error } = await sb.functions.invoke<{
+        ok: boolean;
+        workspaceId?: string;
+        role?: MemberRole;
+        reason?: string;
+      }>("redeem-invite", { body: { token } });
+      if (error) throw error;
+      if (!data?.ok || !data.workspaceId || !data.role) {
+        throw new Error(data?.reason ?? "redeem failed");
+      }
+      return { workspaceId: data.workspaceId, role: data.role };
     },
 
     async listProjects(workspaceId) {

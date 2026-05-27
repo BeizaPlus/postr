@@ -16,6 +16,7 @@ import type {
   Session,
   Template,
   Workspace,
+  WorkspaceInvite,
   WorkspaceMember,
 } from "./types";
 import type { DbAdapter } from "./db.supabase";
@@ -221,6 +222,7 @@ function seed() {
   return {
     workspaces: [ws],
     members: [member, member2, member3, member4],
+    invites: [] as WorkspaceInvite[],
     domains,
     projects: [p1, p2],
     senders,
@@ -325,6 +327,7 @@ interface State {
   // workspace data
   workspaces: Workspace[];
   members: WorkspaceMember[];
+  invites: WorkspaceInvite[];
   domains: ResendDomain[];
   projects: Project[];
   senders: Sender[];
@@ -408,7 +411,9 @@ interface State {
   deleteContact: (id: string) => void;
 
   // team mutations
-  inviteMember: (input: { email: string; displayName?: string; role: MemberRole }) => WorkspaceMember;
+  inviteMember: (input: { email: string; role: MemberRole }) => Promise<WorkspaceInvite>;
+  revokeInvite: (inviteId: string) => Promise<void>;
+  redeemInvite: (token: string) => Promise<{ workspaceId: string; role: MemberRole }>;
   updateMemberRole: (memberId: string, role: MemberRole) => void;
   removeMember: (memberId: string) => void;
 }
@@ -434,6 +439,7 @@ export const useStore = create<State>()(
         : {
             workspaces: [],
             members: [],
+            invites: [],
             domains: [],
             projects: [],
             senders: [],
@@ -477,6 +483,7 @@ export const useStore = create<State>()(
               _adapter: null,
               workspaces: [],
               members: [],
+              invites: [],
               domains: [],
               projects: [],
               senders: [],
@@ -521,11 +528,13 @@ export const useStore = create<State>()(
             }
 
             const wsId = members[0].workspaceId;
-            const [workspace, domains, projects, contacts] = await Promise.all([
+            const [workspace, domains, projects, contacts, invites] = await Promise.all([
               adapter.getWorkspace(wsId),
               adapter.listDomains(wsId),
               adapter.listProjects(wsId),
               adapter.listContacts(wsId),
+              // Invites are admin-only via RLS; non-admins silently get [].
+              adapter.listInvites(wsId).catch(() => [] as WorkspaceInvite[]),
             ]);
             if (!workspace) {
               set({ _adapter: adapter, members });
@@ -546,6 +555,7 @@ export const useStore = create<State>()(
             set({
               workspaces: [workspace],
               members: members.filter((m) => m.workspaceId === wsId),
+              invites,
               domains,
               projects,
               senders: allSenders.flat(),
@@ -1046,21 +1056,64 @@ export const useStore = create<State>()(
           get()._adapter?.deleteContact(id).catch(console.error);
         },
 
-        inviteMember: ({ email, displayName, role }) => {
-          // Invites are not implemented in the adapter yet — they need a
-          // separate Supabase Edge Function to send an email + create a row
-          // in workspace_invites. For now this stays local-only so the UI
-          // works; the persistence layer is a follow-up.
-          const m: WorkspaceMember = {
-            id: crypto.randomUUID(),
-            workspaceId: get().activeWorkspaceId,
-            userId: `u_${uid()}`,
-            role,
-            displayName,
-            email,
-          };
-          set((s) => ({ members: [...s.members, m] }));
-          return m;
+        inviteMember: async ({ email, role }) => {
+          const adapter = get()._adapter;
+          const workspaceId = get().activeWorkspaceId;
+          if (!adapter) {
+            // Local-dev path: simulate a pending invite row so the team UI
+            // still works without a backend.
+            const invite: WorkspaceInvite = {
+              id: crypto.randomUUID(),
+              workspaceId,
+              email,
+              role,
+              invitedBy: get().currentUserId,
+              expiresAt: now() + 14 * 24 * 3600 * 1000,
+              createdAt: now(),
+            };
+            set((s) => ({ invites: [invite, ...s.invites] }));
+            return invite;
+          }
+          const invite = await adapter.inviteMember({ workspaceId, email, role });
+          // Replace any existing pending invite for the same email (the edge
+          // function refreshes the row in place) so the list stays clean.
+          set((s) => ({
+            invites: [
+              invite,
+              ...s.invites.filter(
+                (i) => !(i.workspaceId === workspaceId && i.email.toLowerCase() === email.toLowerCase()),
+              ),
+            ],
+          }));
+          return invite;
+        },
+
+        revokeInvite: async (inviteId) => {
+          const adapter = get()._adapter;
+          // Optimistic remove — restore on error.
+          const prev = get().invites;
+          set({ invites: prev.filter((i) => i.id !== inviteId) });
+          if (!adapter) return;
+          try {
+            await adapter.revokeInvite(inviteId);
+          } catch (err) {
+            set({ invites: prev });
+            throw err;
+          }
+        },
+
+        redeemInvite: async (token) => {
+          const adapter = get()._adapter;
+          if (!adapter) {
+            // No backend wired — there's nothing to redeem against. Return
+            // the active workspace so the UI doesn't trap on a dev session.
+            return { workspaceId: get().activeWorkspaceId, role: "member" };
+          }
+          const result = await adapter.redeemInvite(token);
+          // Re-hydrate so the new membership shows up everywhere.
+          await get().hydrateFromSupabase(adapter);
+          set({ activeWorkspaceId: result.workspaceId });
+          return result;
         },
 
         updateMemberRole: (memberId, role) => {

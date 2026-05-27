@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { Topbar } from "../components/Topbar";
 import { useStore } from "../lib/store";
+import { useCanEdit } from "../lib/permissions";
 import type { Template } from "../lib/types";
 import { toast } from "../lib/toast";
 
@@ -24,6 +25,7 @@ export default function Templates() {
   const createTemplate = useStore((s) => s.createTemplate);
   const updateTemplate = useStore((s) => s.updateTemplate);
   const deleteTemplate = useStore((s) => s.deleteTemplate);
+  const canEdit = useCanEdit();
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [showAdd, setShowAdd] = useState(false);
@@ -101,7 +103,7 @@ export default function Templates() {
                 {project?.name ?? "—"} · {templates.length} template{templates.length === 1 ? "" : "s"}
               </p>
             </div>
-            {!showAdd && !editingId && (
+            {canEdit && !showAdd && !editingId && (
               <button
                 onClick={() => { resetForm(); setShowAdd(true); }}
                 className="flex items-center gap-1.5 rounded-lg bg-neutral-900 px-3 py-1.5 text-[12px] font-medium text-white hover:bg-neutral-800"
@@ -196,18 +198,22 @@ export default function Templates() {
                     >
                       <Eye className="h-3.5 w-3.5" strokeWidth={2} />
                     </button>
-                    <button
-                      onClick={() => startEdit(t)}
-                      className="rounded-lg p-1.5 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"
-                    >
-                      <Pencil className="h-3.5 w-3.5" strokeWidth={2} />
-                    </button>
-                    <button
-                      onClick={() => { deleteTemplate(t.id); toast.success({ title: "Template deleted", description: t.name }); }}
-                      className="rounded-lg p-1.5 text-neutral-400 hover:bg-rose-50 hover:text-rose-600"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" strokeWidth={2} />
-                    </button>
+                    {canEdit && (
+                      <>
+                        <button
+                          onClick={() => startEdit(t)}
+                          className="rounded-lg p-1.5 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"
+                        >
+                          <Pencil className="h-3.5 w-3.5" strokeWidth={2} />
+                        </button>
+                        <button
+                          onClick={() => { deleteTemplate(t.id); toast.success({ title: "Template deleted", description: t.name }); }}
+                          className="rounded-lg p-1.5 text-neutral-400 hover:bg-rose-50 hover:text-rose-600"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" strokeWidth={2} />
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
                 {previewId === t.id && (
