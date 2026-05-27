@@ -380,6 +380,12 @@ deno_version = 2
 # [edge_runtime.secrets]
 # secret_key = "env(SECRET_VALUE)"
 
+# Resend posts webhooks (inbound email + delivery status) without a Supabase
+# JWT. The function authenticates the request itself via svix signature, so
+# the gateway-level JWT check must be disabled or every webhook 401s.
+[functions.resend-webhook]
+verify_jwt = false
+
 [analytics]
 enabled = true
 port = 54327
